@@ -181,8 +181,9 @@ class LauncherState(private val context: Context, private val scope: CoroutineSc
     // ---- Pins ---------------------------------------------------------------------------------
 
     private fun loadPins(): List<String> {
-        val saved = prefs.getString("pins", null) ?: return DEFAULT_PINS
-        return saved.split('|').filter { it.isNotBlank() }
+        val saved = prefs.getString("pins", null)
+        val configured = saved?.split('|')?.filter { it.isNotBlank() } ?: DEFAULT_PINS
+        return configured.map { pin -> NuvioPackages.resolvePin(pin, ::packageInstalled) }
     }
 
     private fun savePins(list: List<String>) {
@@ -922,7 +923,13 @@ class LauncherState(private val context: Context, private val scope: CoroutineSc
         private set
 
     fun isInstalled(p: Player): Boolean =
-        runCatching { context.packageManager.getPackageInfo(p.pkg, 0); true }.getOrDefault(false)
+        if (p == Player.NUVIO) installedNuvioPackage() != null else packageInstalled(p.pkg)
+
+    private fun packageInstalled(pkg: String): Boolean =
+        runCatching { context.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
+
+    private fun installedNuvioPackage(): String? =
+        NuvioPackages.installedPackage(::packageInstalled)
 
     fun choosePlayer(p: Player) {
         if (!isInstalled(p)) { dev.veil.launcher.ui.Sfx.error(); showToast("${p.title} isn't installed on this TV"); return }
@@ -957,8 +964,9 @@ class LauncherState(private val context: Context, private val scope: CoroutineSc
 
     /** Opens the item straight into Nuvio's stream picker, the same way Nuvio's own Watch Next cards do. */
     private fun openInNuvio(item: WatchItem) {
+        val packageName = installedNuvioPackage() ?: return
         val i = Intent(Intent.ACTION_MAIN)
-            .setClassName(NUVIO, "$NUVIO.MainActivity")
+            .setClassName(packageName, NuvioPackages.activityClass)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val imdb = item.imdb
         if (imdb != null) {
@@ -977,7 +985,7 @@ class LauncherState(private val context: Context, private val scope: CoroutineSc
             item.logo?.let { i.putExtra("logo", it) }
         }
         if (!start(i)) {
-            context.packageManager.getLeanbackLaunchIntentForPackage(NUVIO)?.let {
+            context.packageManager.getLeanbackLaunchIntentForPackage(packageName)?.let {
                 start(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
