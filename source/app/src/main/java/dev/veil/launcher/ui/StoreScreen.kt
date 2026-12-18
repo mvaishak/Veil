@@ -71,6 +71,7 @@ fun StoreScreen(state: LauncherState) {
     val apps = Store.apps
     val changes = Store.changes
     var open by remember { mutableStateOf<Store.App?>(null) }
+    var codeOpen by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // What's installed, re-read when an app comes or goes (PackageManager, off the main thread).
@@ -138,6 +139,9 @@ fun StoreScreen(state: LauncherState) {
             contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 40.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
+            item(key = "code", span = { GridItemSpan(maxLineSpan) }) {
+                Box { CodeField(onClick = { codeOpen = true }) }
+            }
             sections.forEach { (title, list) ->
                 item(key = "h-$title", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
@@ -158,6 +162,7 @@ fun StoreScreen(state: LauncherState) {
         }
     }
     open?.let { app -> StoreAppDialog(state, app) { open = null } }
+    if (codeOpen) CodeDialog(state, onStoreApp = { codeOpen = false; Store.clearFailed(it); open = it }) { codeOpen = false }
 }
 
 @Composable

@@ -72,7 +72,8 @@ object Store {
         private set
 
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "veil-store").apply { isDaemon = true } }
-    private lateinit var app: Context
+    internal lateinit var app: Context
+        private set
     private val prefs get() = app.getSharedPreferences("store", Context.MODE_PRIVATE)
     private val cacheFile get() = File(app.filesDir, "store.json")
 
@@ -246,7 +247,7 @@ object Store {
             if (info.packageName != a.pkg) throw IOException("This file is a different app")
             if (a.cert !in certs(info)) throw IOException("Not signed by ${a.name}'s developer, so it wasn't installed")
             jobs[a.id] = Job("Installing…")
-            commit(a, apk, silent, f.versionCode)
+            commit(a.id, a.pkg, apk, silent, f.versionCode)
         } catch (e: Exception) {
             Log.w(TAG, "${a.id} failed", e)
             jobs[a.id] = Job(e.message ?: "Couldn't install ${a.name}", failed = true)
@@ -289,17 +290,20 @@ object Store {
         throw IOException("Too many redirects")
     }
 
-    private fun commit(a: App, apk: File, silent: Boolean, code: Long) {
+    /** Hands an APK to Android. [ask]: Android must always confirm it (apps the Store hasn't checked). */
+    internal fun commit(appId: String, pkg: String, apk: File, silent: Boolean, code: Long, ask: Boolean = false) {
         val installer = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(a.pkg)
-            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            setAppPackageName(pkg)
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(
+                if (ask) PackageInstaller.SessionParams.USER_ACTION_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED,
+            )
             if (Build.VERSION.SDK_INT >= 26) setInstallReason(PackageManager.INSTALL_REASON_USER)
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { s ->
             s.openWrite("app.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; s.fsync(out) }
-            val intent = Intent(app, Receiver::class.java).putExtra("id", a.id).putExtra("silent", silent).putExtra("code", code)
+            val intent = Intent(app, Receiver::class.java).putExtra("id", appId).putExtra("silent", silent).putExtra("code", code)
             val pi = PendingIntent.getBroadcast(
                 app, id, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0),
@@ -312,6 +316,16 @@ object Store {
     class Receiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val id = intent.getStringExtra("id") ?: return
+            if (id == CodeInstall.ID) {
+                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                CodeInstall.onStatus(status)
+                if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    @Suppress("DEPRECATION")
+                    val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                    confirm?.let { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                } else changes++
+                return
+            }
             val name = apps.firstOrNull { it.id == id }?.name ?: "the app"
             when (val s = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
@@ -382,11 +396,11 @@ object Store {
     // ---- Helpers ----------------------------------------------------------------------------------
 
     @Suppress("DEPRECATION")
-    private fun signingFlags() = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+    internal fun signingFlags() = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
 
     /** SHA-256 of each signing certificate (the current signer and, after a key rotation, its history). */
     @Suppress("DEPRECATION")
-    private fun certs(i: PackageInfo): Set<String> {
+    internal fun certs(i: PackageInfo): Set<String> {
         val sigs = if (Build.VERSION.SDK_INT >= 28) i.signingInfo?.let {
             if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory
         } else i.signatures
@@ -394,7 +408,7 @@ object Store {
     }
 
     @Suppress("DEPRECATION")
-    private fun code(i: PackageInfo) = if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
+    internal fun code(i: PackageInfo) = if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
 
     private fun sha256(f: File): String {
         val md = MessageDigest.getInstance("SHA-256")

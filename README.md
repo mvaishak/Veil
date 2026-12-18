@@ -129,6 +129,7 @@ Open-source TV apps, one press away. The **Store** button next to the Veil menu 
 | **Updates itself** | Apps the Store installed update quietly in the background (Android 12 and newer), never while you're using them. On older Android, press Update |
 | **Leaves your apps alone** | An app you got from Google Play or another store keeps updating there; the Store never replaces it or installs an older version over a newer one |
 | **The right file for your TV** | 32-bit or 64-bit, picked automatically |
+| **Downloader codes and web links** | Got a code from a guide or video? Enter it at the top of the Store, no Downloader app needed. You see where it leads before anything is downloaded, and what the app really is before it's installed. These apps aren't checked by Veil, so Android always asks you to confirm |
 
 <details>
 <summary><b>The 37 apps in the Store</b></summary>
@@ -173,7 +174,7 @@ Your phone becomes a second screen for the TV. On the TV, open the **Veil menu â
 - **Your tracker login stays on the TV**, in Veil's private storage, excluded from Android backups.
 - **Ad blocking is off until you turn it on.** It uses Android's built-in Private DNS, so it covers every app.
 - **Nothing on the TV's system is removed.** Google's own home screen stays installed.
-- **The Store installs only what you pick**, from each app's own GitHub releases, signed by its own developer.
+- **The Store installs only what you pick.** Listed apps come from their own GitHub releases, signed by their own developer. Apps from a Downloader code or web link come from wherever it leads, and aren't checked by Veil.
 - **The phone companion stays on your Wi-Fi.** Paired phones get a key the TV keeps only as a fingerprint; your photos are stored on the TV only, with location and camera details removed.
 - **Install reports are opt-in and anonymous.** The installer (app or script) asks before sending one; Veil itself never does.
 
@@ -190,6 +191,7 @@ Your phone becomes a second screen for the TV. On the TV, open the **Veil menu â
 | **Wallhaven** | Plain searches like "Iceland" or "storm clouds", for the Ambient photos. Nothing about you. Switch Ambient to Continue Watching to stop it |
 | **NextDNS API** | Your blocked-tracker stats, if you use NextDNS |
 | **GitHub** | Once a day, checks for a newer Veil. Nothing about you. Can be switched off in the Veil menu. The Veil phone app checks for its own updates the same way. The Store reads its app list from GitHub every few hours, and downloads the apps you install or update from their developers' GitHub releases |
+| **AFTVnews** and the site a code or link leads to | Only when you enter a Downloader code or web link in the Store: the code, then a normal visit to that site (its front page too, for a description) and the download. No scripts, ads or cookies are loaded. For GitHub links, GitHub is asked for the project's description and picture |
 | **Your phone** (companion) | Only over your home Wi-Fi, only paired phones. Posters in the phone's search load from TMDB's image server |
 
 </details>
