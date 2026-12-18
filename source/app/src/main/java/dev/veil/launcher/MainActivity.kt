@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val down = event.action == KeyEvent.ACTION_DOWN
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
-            if (state.onKey(event.keyCode, down)) return true
+            if (state.onKey(event.keyCode, down, event.repeatCount > 0)) return true
         }
         return super.dispatchKeyEvent(event)
     }

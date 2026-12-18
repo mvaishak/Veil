@@ -105,6 +105,7 @@ fun VeilApp(state: LauncherState) {
             photos = if (state.ambientPhotos && !(myPhotos.isNotEmpty() && onlyMine)) state.photos else emptyList(),
             // "Photos" off in the Veil menu means the artwork of what you watch: your own photos too.
             mine = if (state.ambientPhotos) myPhotos else emptyList(),
+            controls = state.musicControls,
         )
     }
 

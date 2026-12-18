@@ -1,6 +1,7 @@
 package dev.veil.launcher
 
 import android.service.dreams.DreamService
+import android.view.KeyEvent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +26,7 @@ import dev.veil.launcher.data.Trakt
 import dev.veil.launcher.data.VeilCache
 import dev.veil.launcher.data.Weather
 import dev.veil.launcher.ui.AmbientScreen
+import dev.veil.launcher.ui.MusicControls
 import dev.veil.launcher.ui.ThemeState
 import dev.veil.launcher.ui.VeilTheme
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +34,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Veil Ambient as the system screensaver, replacing Google's ambient mode when the TV is idle in any app.
- * Shows the same screen as the in-launcher ambient. Any button press wakes the TV as usual.
+ * Shows the same screen as the in-launcher ambient. Any button press wakes the TV as usual, except the D-pad
+ * while music is playing: that brings up the music controls (Back or Home wakes it then).
  */
 class VeilDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -41,6 +44,15 @@ class VeilDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
     override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
 
     private lateinit var nowPlaying: NowPlaying
+    private lateinit var controls: MusicControls
+    private var swallowKey: Int? = null
+
+    /** Music is shown with the visualizer (which has no controls). */
+    private val visualizer by lazy {
+        getSharedPreferences("veil", MODE_PRIVATE).getString("music_style", "veil") == "viz" &&
+            dev.veil.launcher.viz.VizSettings.supported(applicationContext) &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -49,6 +61,20 @@ class VeilDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
         ThemeState.load(applicationContext)
         dev.veil.launcher.viz.VizSettings.load(applicationContext)
         nowPlaying = NowPlaying(applicationContext)
+        controls = MusicControls(nowPlaying)
+    }
+
+    /** Keys the controls take never reach DreamService, which would end the screensaver. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && !visualizer && controls.onKeyDown(event.keyCode, event.repeatCount > 0)) {
+            swallowKey = event.keyCode
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_UP) {
+            controls.onKeyUp()
+            if (swallowKey == event.keyCode) { swallowKey = null; return true }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onAttachedToWindow() {
@@ -130,11 +156,8 @@ class VeilDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
                 if (!only && ctx.getSharedPreferences("veil", MODE_PRIVATE).getBoolean("ambient_photos", true))
                     dev.veil.launcher.data.Wallhaven(ctx).photos() else emptyList()
             },
-            visualizer = remember {
-                ctx.getSharedPreferences("veil", MODE_PRIVATE).getString("music_style", "veil") == "viz" &&
-                    dev.veil.launcher.viz.VizSettings.supported(ctx) &&
-                    ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            },
+            visualizer = visualizer,
+            controls = controls,
         )
     }
 }

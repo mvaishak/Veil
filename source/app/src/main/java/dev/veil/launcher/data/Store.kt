@@ -356,9 +356,12 @@ object Store {
             .forEach { Log.i(TAG, "auto-update ${it.id}"); install(it, silent = true) }
     }
 
+    /** The switch as picked since Veil started (null = read the saved one). Compose state, so its button redraws. */
+    private var autoPicked by mutableStateOf<Boolean?>(null)
+
     var autoUpdates: Boolean
-        get() = prefs.getBoolean("auto", true)
-        set(v) { prefs.edit().putBoolean("auto", v).apply(); changes++ }
+        get() = autoPicked ?: prefs.getBoolean("auto", true)
+        set(v) { prefs.edit().putBoolean("auto", v).apply(); autoPicked = v }
 
     fun clearFailed(a: App) { if (jobs[a.id]?.failed == true) jobs.remove(a.id) }
 

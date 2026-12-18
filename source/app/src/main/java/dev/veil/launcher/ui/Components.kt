@@ -92,11 +92,11 @@ import java.util.Date
 
 // ---- Icons (stroke icons drawn from SVG path data, so they stay crisp at any scale) -------------
 
-private fun icon(name: String, d: String, filled: Boolean = false): ImageVector =
+private fun icon(name: String, d: String, filled: Boolean = false, rounded: Boolean = false): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
         pathData = addPathNodes(d),
         fill = if (filled) SolidColor(Color.White) else null,
-        stroke = if (filled) null else SolidColor(Color.White),
+        stroke = if (filled && !rounded) null else SolidColor(Color.White),
         strokeLineWidth = 2f,
         strokeLineCap = StrokeCap.Round,
         strokeLineJoin = StrokeJoin.Round,
@@ -165,6 +165,11 @@ object VeilIcons {
         filled = true,
     )
     val Play = icon("play", "M7 4l12 8-12 8z")
+    // Solid, with softly rounded corners (Ambient's music controls)
+    val PlaySolid = icon("play-solid", "M8 5.5l10.5 6.5-10.5 6.5z", filled = true, rounded = true)
+    val PauseSolid = icon("pause-solid", "M7.5 6h1.5v12h-1.5z M15 6h1.5v12h-1.5z", filled = true, rounded = true)
+    val SkipNext = icon("skip-next", "M5.5 6.5l8.5 5.5-8.5 5.5z M18.5 6.5v11", filled = true, rounded = true)
+    val SkipPrevious = icon("skip-previous", "M18.5 6.5l-8.5 5.5 8.5 5.5z M5.5 6.5v11", filled = true, rounded = true)
     val Info = icon("info", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v6 M12 7.5v.5")
     val Left = icon("left", "M15 6l-6 6 6 6")
     val Right = icon("right", "M9 6l6 6-6 6")

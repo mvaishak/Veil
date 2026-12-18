@@ -36,6 +36,9 @@ class NowPlaying(private val context: Context) {
         val positionMs: Long = 0,
         val positionAt: Long = 0,
         val speed: Float = 1f,
+        /** Whether the player offers skipping (one that says nothing about what it can do is assumed to). */
+        val canPrevious: Boolean = true,
+        val canNext: Boolean = true,
     ) {
         /** Current position, extrapolated while playing. */
         fun positionNow(): Long {
@@ -105,6 +108,9 @@ class NowPlaying(private val context: Context) {
         val c = current() ?: return
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
     }
+
+    fun next() { current()?.transportControls?.skipToNext() }
+    fun previous() { current()?.transportControls?.skipToPrevious() }
 
     private fun attach(list: List<MediaController>) {
         controllers.forEach { runCatching { it.unregisterCallback(callback) } }
@@ -216,6 +222,7 @@ class NowPlaying(private val context: Context) {
             }
         }
         val ps = c.playbackState
+        val can = ps?.actions ?: 0L
         track = Track(
             pkg = c.packageName,
             title = title,
@@ -228,6 +235,8 @@ class NowPlaying(private val context: Context) {
             positionMs = ps?.position ?: 0,
             positionAt = ps?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(),
             speed = ps?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
+            canPrevious = can == 0L || can and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
+            canNext = can == 0L || can and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
         )
     }
 

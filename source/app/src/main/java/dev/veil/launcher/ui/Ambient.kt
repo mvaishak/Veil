@@ -108,6 +108,8 @@ fun AmbientScreen(
     photos: List<String> = emptyList(),
     /** Your own photos (phone companion), taking turns with [photos]. */
     mine: List<String> = emptyList(),
+    /** Previous / play-pause / next, brought up by the D-pad in Veil music mode. */
+    controls: MusicControls? = null,
 ) {
     val season = if (seasonal) currentSeason() else Season.NONE
     val sunday = java.time.LocalDate.now().dayOfWeek == java.time.DayOfWeek.SUNDAY
@@ -131,7 +133,7 @@ fun AmbientScreen(
         ) { (music, viz) ->
             when {
                 music && track != null && viz -> VisualizerFace(track, chromeAlpha = chrome)
-                music && track != null -> MusicFace(track, lyrics)
+                music && track != null -> MusicFace(track, lyrics, controls)
                 photos.isNotEmpty() || mine.isNotEmpty() -> PhotoFace(photos, mine)
                 else -> ArtworkFace(items)
             }
@@ -189,7 +191,8 @@ fun AmbientScreen(
 }
 
 @Composable
-private fun MusicFace(track: NowPlaying.Track, lyricsOn: Boolean) {
+private fun MusicFace(track: NowPlaying.Track, lyricsOn: Boolean, controls: MusicControls?) {
+    controls?.let { MusicControlsTimer(it) }
     val breathe = rememberInfiniteTransition(label = "breathe")
     // Read only at draw time (in graphicsLayer blocks): reading these during composition rebuilt the whole
     // music screen, lyrics included, on every frame.
@@ -243,14 +246,14 @@ private fun MusicFace(track: NowPlaying.Track, lyricsOn: Boolean) {
             transitionSpec = { fadeIn(tween(900, delayMillis = 150)) togetherWith fadeOut(tween(500)) },
             label = "music-layout",
         ) { withLyrics ->
-            if (withLyrics) MusicWithLyrics(track, lyr, scale) else MusicClassic(track, scale)
+            if (withLyrics) MusicWithLyrics(track, lyr, scale, controls) else MusicClassic(track, scale, controls)
         }
     }
 }
 
 /** The classic music layout: big cover, big title. */
 @Composable
-private fun MusicClassic(track: NowPlaying.Track, scale: androidx.compose.runtime.State<Float>) {
+private fun MusicClassic(track: NowPlaying.Track, scale: androidx.compose.runtime.State<Float>, controls: MusicControls?) {
     Box(Modifier.fillMaxSize()) {
         Row(
             Modifier.align(Alignment.CenterStart).padding(start = 96.dp),
@@ -273,7 +276,11 @@ private fun MusicClassic(track: NowPlaying.Track, scale: androidx.compose.runtim
                         artist?.let { Text(it, fontSize = 20.sp, color = Veil.Text.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
-                SongProgress(track)
+                // The controls float below the progress bar: showing them never moves anything.
+                Column {
+                    SongProgress(track)
+                    controls?.let { MusicControlsBar(it, track, Modifier.floatingBelow(16.dp)) }
+                }
             }
         }
     }
@@ -281,7 +288,7 @@ private fun MusicClassic(track: NowPlaying.Track, scale: androidx.compose.runtim
 
 /** With lyrics: cover and song details stacked on the left, the lyrics flowing on the right. */
 @Composable
-private fun MusicWithLyrics(track: NowPlaying.Track, lyr: Lyrics.State, scale: androidx.compose.runtime.State<Float>) {
+private fun MusicWithLyrics(track: NowPlaying.Track, lyr: Lyrics.State, scale: androidx.compose.runtime.State<Float>, controls: MusicControls?) {
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.align(Alignment.CenterStart).padding(start = 80.dp).width(250.dp),
@@ -303,7 +310,10 @@ private fun MusicWithLyrics(track: NowPlaying.Track, lyr: Lyrics.State, scale: a
                     artist?.let { Text(it, fontSize = 14.sp, color = Veil.Text.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
-            SongProgress(track, width = 250.dp, top = 10.dp)
+            Column {
+                SongProgress(track, width = 250.dp, top = 10.dp)
+                controls?.let { MusicControlsBar(it, track, Modifier.floatingBelow(10.dp)) }
+            }
         }
         Box(
             Modifier.align(Alignment.CenterEnd).padding(end = 60.dp, top = 84.dp, bottom = 76.dp)
