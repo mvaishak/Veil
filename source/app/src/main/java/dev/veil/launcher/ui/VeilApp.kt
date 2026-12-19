@@ -39,6 +39,7 @@ fun VeilApp(state: LauncherState) {
             Screen.SETUP -> Unit // the phone setup stays until it's finished or skipped
             Screen.COMPANION -> { Sfx.back(); state.screen = Screen.HOME }
             Screen.STORE -> { Sfx.back(); state.screen = Screen.HOME }
+            Screen.SHELF -> { Sfx.back(); state.screen = Screen.HOME }
         }
     }
     // Once Ambient fully covers the screen, stop drawing the page underneath it.
@@ -59,6 +60,7 @@ fun VeilApp(state: LauncherState) {
                 Screen.SETUP -> SetupScreen(state)
                 Screen.COMPANION -> CompanionScreen(state)
                 Screen.STORE -> StoreScreen(state)
+                Screen.SHELF -> ShelfScreen(state)
             }
         }
     }

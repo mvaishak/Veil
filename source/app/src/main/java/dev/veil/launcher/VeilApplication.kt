@@ -9,6 +9,7 @@ class VeilApplication : Application() {
         super.onCreate()
         Config.init(this)
         dev.veil.launcher.data.Store.init(this)
+        dev.veil.launcher.data.Shelf.init(this)
         // The phone companion answers paired phones whenever Veil runs.
         dev.veil.launcher.companion.CompanionServer.start(this)
     }

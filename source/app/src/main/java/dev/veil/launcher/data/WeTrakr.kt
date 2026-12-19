@@ -20,10 +20,11 @@ class WeTrakr(context: Context) : Tracker {
     private val clientId = BuildConfig.WETRAKR_CLIENT_ID
     private val prefs = context.getSharedPreferences("auth_WeTrakr", Context.MODE_PRIVATE)
     private val sync = SyncCache(context, "wetrakr")
+    private val seen = SyncCache(context, "wetrakr_seen")
 
     override val hasKeys get() = clientId.isNotBlank()
     override val isConnected get() = prefs.getString("access", null) != null
-    override fun disconnect() { prefs.edit().clear().apply(); sync.clear() }
+    override fun disconnect() { prefs.edit().clear().apply(); sync.clear(); seen.clear() }
 
     /** [token]: the access token to send, or null for the sign-in calls that don't take one. */
     private fun headers(token: String?) = buildMap {
@@ -137,6 +138,12 @@ class WeTrakr(context: Context) : Tracker {
         val next = parseWatching(watching).filter { it.serviceId !in pausedShows }
         return ContinueWatching.merge(paused, next)
     }
+
+    /** The latest 5,000 plays, as small rows. */
+    override suspend fun watchedFilms() = seen.films(
+        { JSONObject(get("/sync/last_activities")) },
+        { SyncCache.stamps(it, "movies.last_tracking_watched_at", "movies.last_tracking_removed_at") },
+    ) { SyncCache.tmdbIds(JSONArray(get("/sync/tracking/watched/history/movies?compact=true&limit=5000"))) }
 
     private fun array(text: String?) = text?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
 

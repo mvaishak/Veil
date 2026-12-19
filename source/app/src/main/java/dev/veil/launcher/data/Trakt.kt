@@ -65,6 +65,10 @@ class Trakt(context: Context) : Tracker {
     }
 
     private val sync = SyncCache(context, "trakt")
+    private val seen = SyncCache(context, "trakt_seen")
+    override suspend fun watchedFilms() = seen.films(
+        { JSONObject(get("/sync/last_activities")) }, { SyncCache.stamps(it, "movies.watched_at") },
+    ) { SyncCache.tmdbIds(org.json.JSONArray(get("/sync/watched/movies"))) }
     override suspend fun continueWatching(force: Boolean): List<WatchItem> = ContinueWatching.load(this, sync, force)
 
     override fun pollDeviceToken(dc: DeviceCode): Poll {
@@ -83,7 +87,7 @@ class Trakt(context: Context) : Tracker {
         }
     }
 
-    override fun disconnect() { prefs.edit().clear().apply(); sync.clear() }
+    override fun disconnect() { prefs.edit().clear().apply(); sync.clear(); seen.clear() }
 
     private fun saveTokens(j: JSONObject) {
         val created = j.optLong("created_at", System.currentTimeMillis() / 1000)
@@ -152,9 +156,10 @@ class Trakt(context: Context) : Tracker {
     override fun markWatched(item: WatchItem): Boolean {
         val now = java.time.Instant.now().toString() // watched right now
         val body = if (item.isMovie) {
-            val id = item.traktId ?: return false
+            val ids = JSONObject()
+            item.traktId?.let { ids.put("trakt", it) } ?: item.tmdb?.let { ids.put("tmdb", it) } ?: return false
             JSONObject().put("movies", org.json.JSONArray().put(
-                JSONObject().put("watched_at", now).put("ids", JSONObject().put("trakt", id)),
+                JSONObject().put("watched_at", now).put("ids", ids),
             ))
         } else {
             val show = item.traktId ?: return false

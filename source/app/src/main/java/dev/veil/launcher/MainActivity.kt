@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity() {
         state.refreshWatching()
         state.inFront = true
         state.refreshStore()
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { dev.veil.launcher.data.Shelf.refresh() }
         // After onNewIntent's "Home pressed", so the setup screen it asked for stays open.
         if (dev.veil.launcher.data.Config.takeSetupRequest()) state.openSetup()
     }

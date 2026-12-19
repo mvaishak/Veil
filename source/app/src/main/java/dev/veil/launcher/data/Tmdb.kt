@@ -22,23 +22,7 @@ class Tmdb(private val key: String) {
         val (code, text) = runCatching { Http.call("GET", url, headers) }.getOrNull() ?: return null
         if (code != 200) return null
         val j = JSONObject(text)
-        val logos = j.obj("images")?.optJSONArray("logos")
-        // Best-rated English PNG logo (SVGs can't be drawn without an extra decoder), else any PNG.
-        var logo: String? = null
-        if (logos != null) {
-            var best = -1.0
-            for (pass in 0..1) {
-                for (i in 0 until logos.length()) {
-                    val l = logos.getJSONObject(i)
-                    val path = l.str("file_path") ?: continue
-                    if (!path.endsWith(".png")) continue
-                    if (pass == 0 && l.str("iso_639_1") != "en") continue
-                    val score = l.optDouble("vote_average", 0.0) + l.optInt("vote_count", 0) * 0.01
-                    if (score > best) { best = score; logo = path }
-                }
-                if (logo != null) break
-            }
-        }
+        val logo = bestLogo(j)
         val art = Art(
             // "original" is typically 3840x2160; Coil decodes it at the hero's size, so it stays sharp when the
             // 1080p UI is scaled up to the 4K panel.
@@ -104,6 +88,13 @@ class Tmdb(private val key: String) {
         }.take(30)
     }
 
+    /** One page (20) of films for a search on /discover, as TMDB sends them. Null when TMDB can't be reached. */
+    fun discover(query: String, page: Int): org.json.JSONArray? = get("discover/movie", "include_adult=false&$query&page=$page")?.optJSONArray("results")
+
+    /** A film with its title logos and outside ids, in one request. */
+    fun movie(id: Int): JSONObject? =
+        get("movie/$id", "append_to_response=images,external_ids&include_image_language=en,null")
+
     /** A movie's or show's title (for "Opened … on the TV"). */
     fun title(isMovie: Boolean, id: Int): String? =
         get((if (isMovie) "movie" else "tv") + "/$id")?.let { if (isMovie) it.str("title") else it.str("name") }
@@ -121,6 +112,25 @@ class Tmdb(private val key: String) {
     }
 
     companion object {
+        /** Best-rated English PNG logo (SVGs can't be drawn without an extra decoder), else any PNG. */
+        fun bestLogo(film: JSONObject): String? {
+            val logos = film.obj("images")?.optJSONArray("logos") ?: return null
+            var logo: String? = null
+            var best = -1.0
+            for (pass in 0..1) {
+                for (i in 0 until logos.length()) {
+                    val l = logos.getJSONObject(i)
+                    val path = l.str("file_path") ?: continue
+                    if (!path.endsWith(".png")) continue
+                    if (pass == 0 && l.str("iso_639_1") != "en") continue
+                    val score = l.optDouble("vote_average", 0.0) + l.optInt("vote_count", 0) * 0.01
+                    if (score > best) { best = score; logo = path }
+                }
+                if (logo != null) break
+            }
+            return logo
+        }
+
         private const val IMG = "https://image.tmdb.org/t/p"
         private var instance: Tmdb? = null
         /** One client per key (its caches are shared); a new one when the key changes on the phone setup page. */

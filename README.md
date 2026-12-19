@@ -12,7 +12,7 @@ Big artwork, what you're watching, your apps, and a store of open-source TV apps
 [![Android TV 9+](https://img.shields.io/badge/Android_TV-9%2B-D9FF6B?labelColor=15171C&style=flat-square)](#install)
 [![Downloads](https://img.shields.io/github/downloads/trbrnt/Veil/total?label=downloads&color=D9FF6B&labelColor=15171C&style=flat-square)](https://github.com/trbrnt/Veil/releases)
 
-[**Website**](https://trbrnt.github.io/Veil/) &nbsp;·&nbsp; [**Install**](#install) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [Store](#store) &nbsp;·&nbsp; [Phone companion](#phone-companion) &nbsp;·&nbsp; [Privacy](#privacy) &nbsp;·&nbsp; [Releases](https://github.com/trbrnt/Veil/releases)
+[**Website**](https://trbrnt.github.io/Veil/) &nbsp;·&nbsp; [**Install**](#install) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [The Shelf](#the-shelf) &nbsp;·&nbsp; [Store](#store) &nbsp;·&nbsp; [Phone companion](#phone-companion) &nbsp;·&nbsp; [Privacy](#privacy) &nbsp;·&nbsp; [Releases](https://github.com/trbrnt/Veil/releases)
 
 <br>
 
@@ -117,6 +117,21 @@ To remove Veil, run the same command and choose **Remove Veil**. The scripts are
 
 <br>
 
+## The Shelf
+
+<img src="screenshots/14-shelf.png" alt="The Shelf: a film fills the screen with its title logo, rating and description, and a rack of film covers stands along the bottom" width="100%">
+
+For when you don't know what to watch. The last card in Continue Watching opens a rack of films to flip through like in a video shop: new arrivals, staff picks, a random year, genres, and Christmas films in December. New ones every Friday.
+
+| | |
+|---|---|
+| **Press, watch** | Plays in Nuvio or Stremio |
+| **Leaves out what you've seen** | Reads your watched films from your tracker. **Seen it** marks one as watched there |
+| **Yours to shape** | Keep films on a shelf of your own, hide the ones you're not interested in, and choose which genres always or never show up |
+| **No account needed** | Works without a tracker or a watchlist |
+
+<br>
+
 ## Store
 
 <img src="screenshots/13-store.png" alt="The Veil Store: open-source TV apps in sections like Home & photos and Tools, each with its own banner" width="100%">
@@ -184,8 +199,8 @@ Your phone becomes a second screen for the TV. On the TV, open the **Veil menu �
 
 | Service | What it gets |
 |---|---|
-| **TMDB** | Titles of what you're watching, to get artwork |
-| **Trakt, Simkl, MDBList or WeTrakr** | Only the one you connect: reads your progress with your own login. Changes something only when you ask (mark watched, remove from Continue Watching), all undoable on the service. Checks "last activity" at most once a minute and fetches only what changed |
+| **TMDB** | Titles of what you're watching, to get artwork. For The Shelf: lists like "popular comedies" (with the genres you chose), and details of the films you flip past |
+| **Trakt, Simkl, MDBList or WeTrakr** | Only the one you connect: reads your progress, and your watched films for The Shelf, with your own login. Changes something only when you ask (mark watched, **Seen it**, remove from Continue Watching), all undoable on the service. Checks "last activity" at most once a minute and fetches only what changed |
 | **Open-Meteo** | Your chosen city, for the weather |
 | **LRCLIB** | The song currently playing (title, artist, album, length), for lyrics |
 | **Wallhaven** | Plain searches like "Iceland" or "storm clouds", for the Ambient photos. Nothing about you. Switch Ambient to Continue Watching to stop it |
@@ -269,7 +284,7 @@ A build from source is signed with your own key, so it can't take official updat
 <br>
 
 - Built with [Claude Code](https://claude.com/claude-code). Kotlin + Jetpack Compose for TV.
-- Artwork and logos from [TMDB](https://www.themoviedb.org). *This product uses the TMDB API but is not endorsed or certified by TMDB.*
+- Artwork, logos, film lists and ratings from [TMDB](https://www.themoviedb.org). *This product uses the TMDB API but is not endorsed or certified by TMDB.*
 - Watch progress from [Trakt](https://trakt.tv), [Simkl](https://simkl.com), [MDBList](https://mdblist.com) or [WeTrakr](https://wetrakr.com). *Veil uses Trakt but is not endorsed or certified by Trakt.* The four services' icons are shown on the Connect screen only to identify them.
 - Lyrics from [LRCLIB](https://lrclib.net), weather from [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
 - Ambient photos from [Wallhaven](https://wallhaven.cc), shown straight from its servers and never stored in this repo. They belong to their photographers; Veil keeps only real photos (checked by their tags) from the SFW, General category.

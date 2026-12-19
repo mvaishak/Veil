@@ -53,6 +53,8 @@ interface Tracker {
      * Follows [SyncCache]'s rules; [force] fetches everything again.
      */
     suspend fun continueWatching(force: Boolean = false): List<WatchItem>
+    /** TMDB ids of every film you've watched, so The Shelf can leave them out. Same rules as [continueWatching]. */
+    suspend fun watchedFilms(): Set<Int>
     /** Adds the episode/movie to watch history (watched now) and clears its paused progress. */
     fun markWatched(item: WatchItem): Boolean
     /** Takes the item out of Continue Watching on the service itself. */

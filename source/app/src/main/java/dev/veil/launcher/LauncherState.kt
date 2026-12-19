@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { HOME, DRAWER, CONNECT, SETUP, COMPANION, STORE }
+enum class Screen { HOME, DRAWER, CONNECT, SETUP, COMPANION, STORE, SHELF }
 
 /** The hold-OK menu: which app it is for, and whether it was opened from the Home row. */
 data class AppSheet(val app: AppEntry, val fromHome: Boolean)
@@ -936,6 +936,78 @@ class LauncherState(private val context: Context, private val scope: CoroutineSc
         sheet = null; veilMenuOpen = false
         screen = Screen.STORE
         refreshStore(maxAge = 30 * 60_000L)
+    }
+
+    // ---- The Shelf ------------------------------------------------------------------------------
+
+    /** The card at the end of Continue Watching is selected: Home shows the shelf instead of a show. */
+    var shelfFocused by mutableStateOf(false)
+    /** Where you were: the shelf, and the film (TMDB id) in front on each (kept while Veil runs). */
+    var shelfRow: String? = null
+    val shelfPicked = HashMap<String, Int>()
+
+    /** The film that was in front last time, else the first one on the first shelf. */
+    val shelfFront: dev.veil.launcher.data.Shelf.Film? get() {
+        val rows = dev.veil.launcher.data.Shelf.rows
+        val row = rows.firstOrNull { it.key == shelfRow } ?: rows.firstOrNull()
+        return row?.films?.let { f -> f.firstOrNull { it.id == shelfPicked[row.key] } ?: f.firstOrNull() }
+    }
+
+    fun openShelf() {
+        sheet = null; veilMenuOpen = false
+        screen = Screen.SHELF
+    }
+
+    /** From The Shelf's Genres page, when you leave it. */
+    fun setShelfGenres(always: Set<Int>, never: Set<Int>) {
+        val shelf = dev.veil.launcher.data.Shelf
+        if (always == shelf.always && never == shelf.never) return
+        showToast("Changing the shelves…")
+        scope.launch(Dispatchers.IO) { shelf.setGenres(always, never) }
+    }
+
+    /** "Seen it" on The Shelf: takes the film off and marks it as watched on the tracker, if one is connected. */
+    fun seenFilm(film: dev.veil.launcher.data.Shelf.Film) {
+        val shelf = dev.veil.launcher.data.Shelf
+        val to = tracker.takeIf { it.isConnected }
+        scope.launch {
+            withContext(Dispatchers.IO) { shelf.markSeen(film) }
+            val done = to != null && withContext(Dispatchers.IO) {
+                runCatching {
+                    to.markWatched(WatchItem(isMovie = true, title = film.title, traktId = null, imdb = shelf.detail(film.id)?.imdb, tmdb = film.id))
+                }.getOrDefault(false)
+            }
+            android.util.Log.i("VeilShelf", "seen it: " + (if (to == null) "kept on this TV" else "${to.service.title} " + (if (done) "has it" else "couldn't be reached")))
+            withContext(Dispatchers.IO) { shelf.seenSaved(film, onTracker = done) }
+            showToast(when {
+                done -> "Marked ${film.title} as watched on ${to!!.service.title}"
+                to != null -> "Off the shelf. Couldn't reach ${to.service.title} to mark it as watched"
+                else -> "${film.title} won't be on the shelf again"
+            })
+        }
+    }
+
+    /** "Hide it" on The Shelf: off it for good, and the next film joins at the end. */
+    fun hideFilm(film: dev.veil.launcher.data.Shelf.Film) {
+        showToast("Hidden. You can bring it back on the Genres page")
+        scope.launch(Dispatchers.IO) { dev.veil.launcher.data.Shelf.hide(film); dev.veil.launcher.data.Shelf.refresh() }
+    }
+
+    /** The player a film opens in. */
+    val filmPlayer: String get() = effectivePlayer().title
+
+    /** Straight to the film's streams in the chosen player. */
+    fun playFilm(film: dev.veil.launcher.data.Shelf.Film) {
+        if (!isInstalled(effectivePlayer())) {
+            dev.veil.launcher.ui.Sfx.error()
+            showToast("Films play in Nuvio or Stremio. Nuvio is in the Store")
+            return
+        }
+        scope.launch {
+            val imdb = withContext(Dispatchers.IO) { dev.veil.launcher.data.Shelf.detail(film.id)?.imdb }
+            if (imdb == null) { showToast("Couldn't look up ${film.title}. Try again"); return@launch }
+            open(WatchItem(isMovie = true, title = film.title, traktId = null, imdb = imdb, tmdb = film.id))
+        }
     }
 
     /** True while Veil's window is in front (between onResume and onPause). */

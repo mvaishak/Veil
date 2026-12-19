@@ -46,7 +46,23 @@ internal class SyncCache(context: Context, private val name: String) {
         prefs.edit().putLong("checked", now).putBoolean("force", false).apply()
     }
 
+    /**
+     * Watched films as one part of its own cache ("<name>_seen", so checking it never delays Continue Watching).
+     * [fetch] returns their TMDB ids. Undone watches don't move every service's stamp: the max age catches those.
+     */
+    suspend fun films(activities: () -> JSONObject, stamp: (JSONObject) -> String, fetch: () -> Set<Int>): Set<Int> {
+        sync(false, activities, listOf(Part("films", 24 * HOUR, stamp) { fetch().joinToString(",") }))
+        return get("films").orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
+    }
+
     companion object {
+        /** TMDB ids of a list of films, wherever the service puts them: on the row, in its ids, or under "movie". */
+        fun tmdbIds(a: JSONArray?): Set<Int> = (0 until (a?.length() ?: 0)).mapNotNull { i ->
+            val o = a!!.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.obj("movie")?.obj("ids")?.opt("tmdb") ?: o.obj("ids")?.opt("tmdb") ?: o.obj("movie")?.opt("tmdb") ?: o.opt("tmdb")
+            id?.toString()?.toIntOrNull() // Simkl sends it as text
+        }.toSet()
+
         const val CHECK_EVERY = 60_000L
         const val HOUR = 3600_000L
 

@@ -19,12 +19,13 @@ class MdbList(context: Context) : Tracker {
         scope = "write",
     )
     private val sync = SyncCache(context, "mdblist")
+    private val seen = SyncCache(context, "mdblist_seen")
 
     override val hasKeys get() = auth.hasKeys
     override val isConnected get() = auth.isConnected
     override fun requestDeviceCode() = auth.requestDeviceCode()
     override fun pollDeviceToken(dc: DeviceCode) = auth.pollDeviceToken(dc)
-    override fun disconnect() { auth.disconnect(); sync.clear() }
+    override fun disconnect() { auth.disconnect(); sync.clear(); seen.clear() }
 
     private fun call(method: String, path: String, body: JSONObject? = null): Pair<Int, String> =
         auth.call { token -> Http.call(method, API + path, mapOf("Authorization" to "Bearer $token"), body?.toString()) }
@@ -51,6 +52,20 @@ class MdbList(context: Context) : Tracker {
         val pausedShows = paused.filter { !it.isMovie }.mapNotNull { it.tmdb }.toSet()
         val next = parseUpNext(upnext).filter { it.tmdb == null || it.tmdb !in pausedShows }
         return ContinueWatching.merge(paused, next)
+    }
+
+    /** Ids only, 1,000 films a request. */
+    override suspend fun watchedFilms() = seen.films(
+        { JSONObject(get("/sync/last_activities")) }, { SyncCache.stamps(it, "watched_at") },
+    ) {
+        val out = HashSet<Int>()
+        var cursor: String? = null
+        for (page in 0 until 20) {
+            val j = JSONObject(get("/sync/watched?mediatype=movie&extended=ids_only&limit=1000" + (cursor?.let { "&cursor=" + DeviceAuth.enc(it) } ?: "")))
+            out += SyncCache.tmdbIds(j.optJSONArray("movies"))
+            cursor = j.obj("pagination")?.str("next_cursor") ?: break
+        }
+        out
     }
 
     private fun parsePlayback(text: String?): List<WatchItem> {

@@ -20,12 +20,13 @@ class Simkl(context: Context) : Tracker {
         scope = "media:read media:write",
     )
     private val sync = SyncCache(context, "simkl")
+    private val seen = SyncCache(context, "simkl_seen")
 
     override val hasKeys get() = auth.hasKeys
     override val isConnected get() = auth.isConnected
     override fun requestDeviceCode() = auth.requestDeviceCode()
     override fun pollDeviceToken(dc: DeviceCode) = auth.pollDeviceToken(dc)
-    override fun disconnect() { auth.disconnect(); sync.clear() }
+    override fun disconnect() { auth.disconnect(); sync.clear(); seen.clear() }
 
     /** client_id, app-name and app-version go on every Simkl request. */
     private fun url(path: String): String {
@@ -67,6 +68,14 @@ class Simkl(context: Context) : Tracker {
         val pausedShows = paused.filter { !it.isMovie }.mapNotNull { it.serviceId }.toSet()
         val upNext = parseWatching(shows, "shows") + parseWatching(anime, "anime")
         return ContinueWatching.merge(paused, upNext.filter { it.serviceId !in pausedShows })
+    }
+
+    override suspend fun watchedFilms() = seen.films(
+        { JSONObject(get("/sync/activities")) }, { SyncCache.stamps(it, "movies.completed", "movies.removed_from_list") },
+    ) {
+        // An empty list comes back as "null" or nothing at all.
+        val text = get("/sync/all-items/movies/completed?extended=ids_only")
+        SyncCache.tmdbIds(runCatching { JSONObject(text).optJSONArray("movies") }.getOrNull())
     }
 
     private fun arrayOf(text: String?): JSONArray =

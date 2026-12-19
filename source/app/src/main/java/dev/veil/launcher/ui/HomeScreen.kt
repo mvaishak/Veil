@@ -95,7 +95,10 @@ fun HomeScreen(state: LauncherState) {
 
     // Colour and frost come from the small card image (the same picture as the 4K backdrop): both are
     // shrunk to ~100-200 px anyway, so decoding the 4K original three times per card change was wasted.
-    val smallArt = hero?.thumb ?: hero?.backdrop
+    // On the shelf card: the film in front on the shelf.
+    val front = if (state.shelfFocused) state.shelfFront else null
+    val backdrop = front?.backdrop?.let { dev.veil.launcher.data.Shelf.image(it, "original") } ?: hero?.backdrop
+    val smallArt = front?.backdrop?.let { dev.veil.launcher.data.Shelf.image(it, "w780") } ?: hero?.thumb ?: hero?.backdrop
     ArtTintEffect(smallArt, active = !state.veilMenuOpen)
 
     // Check title logos ahead of time, so the hero can show them without a text-to-logo swap.
@@ -125,7 +128,7 @@ fun HomeScreen(state: LauncherState) {
     Box(Modifier.fillMaxSize().background(Veil.Bg)) {
         // The drift also holds still while Veil Ambient covers Home (nobody can see it, and it cost frames).
         // (Lite mode: no drift at all; on slow TVs redrawing the full-screen artwork costs frames.)
-        Backdrop(hero?.backdrop, paused = frosted || state.ambient || dev.veil.launcher.data.Config.lite)
+        Backdrop(backdrop, paused = frosted || state.ambient || dev.veil.launcher.data.Config.lite)
         // Frost: the pre-blurred artwork fades in over the real one (cheap; a live blur is too slow here).
         val fi = frostImg
         if (fi != null) {
@@ -143,7 +146,7 @@ fun HomeScreen(state: LauncherState) {
             TopBar(state, modifier = Modifier.zIndex(1f).recede(frostTop).padding(horizontal = EDGE))
             Spacer(Modifier.weight(1f))
             Column(Modifier.recede(frost)) {
-                Hero(hero, state, Modifier.padding(horizontal = EDGE))
+                Hero(if (state.shelfFocused) SHELF_HERO else hero, state, Modifier.padding(horizontal = EDGE))
                 Spacer(Modifier.height(24.dp))
                 ContinueRow(state, focusKey)
                 Spacer(Modifier.height(14.dp))
@@ -225,6 +228,16 @@ private fun Hero(hero: WatchItem?, state: LauncherState, modifier: Modifier) {
 @Composable
 private fun HeroBody(hero: WatchItem?, state: LauncherState) {
     Column(Modifier.widthIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (hero === SHELF_HERO) {
+            Text("WHEN YOU DON'T KNOW WHAT TO WATCH", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = Veil.Accent)
+            Text("The Shelf", fontSize = 48.sp, lineHeight = 48.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.6).sp)
+            val mine = dev.veil.launcher.data.Shelf.kept.size; val fresh = dev.veil.launcher.data.Shelf.newArrivals
+            val line = listOfNotNull(
+                if (mine > 0) "$mine on your shelf" else null, if (fresh > 0) "$fresh new arrivals" else null,
+            ).joinToString(" · ").ifEmpty { "Films to flip through, new ones every Friday." }
+            Text(line, fontSize = 14.sp, color = Veil.Text.copy(alpha = 0.85f))
+            return@Column
+        }
         if (hero == null) {
             Text("PRIVATE BY DESIGN", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = Veil.Accent)
             Text(
@@ -270,13 +283,17 @@ private fun HeroBody(hero: WatchItem?, state: LauncherState) {
     }
 }
 
+/** Stands in for a show while the shelf card is selected. */
+private val SHELF_HERO = WatchItem(isMovie = true, title = "The Shelf", traktId = null, imdb = null, tmdb = null)
+
 @Composable
 private fun ContinueRow(state: LauncherState, focusKey: (String) -> FocusRequester) {
-    val listState = rememberLazyListState()
+    // Coming back from the shelf: start at the end of the row, so its card is there to get the focus.
+    val listState = rememberLazyListState(if (state.lastFocusKey == "shelf") state.items.size else 0)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.padding(horizontal = EDGE), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("Continue watching", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (state.items.size > 1) {
+            if (state.items.size > 1 && !state.shelfFocused) {
                 Text(
                     "${state.focusedIndex + 1} of ${state.items.size}",
                     fontSize = 9.sp, color = Veil.Text.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 1.dp),
@@ -318,6 +335,26 @@ private fun ContinueRow(state: LauncherState, focusKey: (String) -> FocusRequest
                             .remembered(state, "cw:${item.key}", focusKey)
                             .onFocusChanged { if (it.isFocused) { state.focused = item; state.focusedIndex = index } },
                     )
+                }
+            }
+            if (dev.veil.launcher.data.Tmdb.shared.enabled) item(key = "shelf") {
+                androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.shelfFocused = false } }
+                Pill(
+                    onClick = state::openShelf, padding = PaddingValues(start = 15.dp, end = 20.dp, top = 6.dp, bottom = 6.dp), soundPitch = 0.9f,
+                    modifier = Modifier.remembered(state, "shelf", focusKey).onFocusChanged { state.shelfFocused = it.isFocused },
+                ) {
+                    val context = LocalContext.current
+                    val films = dev.veil.launcher.data.Shelf.rows.firstOrNull()?.films.orEmpty().take(3)
+                    val card by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, films) {
+                        RackArt.card(context, films)?.let { value = it }
+                    }
+                    Box(Modifier.size(67.dp, 42.dp)) {
+                        card?.let { androidx.compose.foundation.Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("The Shelf", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Find a film to watch", fontSize = 9.5.sp, color = dimColor())
+                    }
                 }
             }
         }
