@@ -2,12 +2,14 @@ package dev.veil.launcher.data
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
@@ -46,20 +48,32 @@ object Lyrics {
         object None : State
     }
 
+    private const val LOG = "VeilLyrics" // adb logcat -s VeilLyrics (never log titles)
     private const val API = "https://lrclib.net/api"
     private val memory = object : LinkedHashMap<String, Song?>(32, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Song?>?) = size > 40
     }
     /** After a network failure / rate limit, wait before asking again (per song, and globally on 429). */
-    private val retryAfter = HashMap<String, Long>()
+    private val retryAfter = ConcurrentHashMap<String, Long>()
     @Volatile private var pausedUntil = 0L
+
+    private fun keyOf(title: String, artist: String?, album: String?, durationMs: Long) =
+        "$title|${artist.orEmpty()}|${album.orEmpty()}|${durationMs / 2000}"
+
+    /** Ms until a lookup that failed for a temporary reason is worth repeating, or null if it didn't fail that way. */
+    fun retryIn(title: String, artist: String?, album: String?, durationMs: Long): Long? {
+        val key = keyOf(title, artist, album, durationMs)
+        synchronized(memory) { if (memory.containsKey(key)) return null }
+        val at = maxOf(pausedUntil, retryAfter[key] ?: 0L)
+        return if (at == 0L) null else (at - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+    }
 
     /**
      * Lyrics for a song, or null if there are none (or LRCLIB can't be reached right now). Blocking: call on
      * an IO thread.
      */
     fun load(context: Context, title: String, artist: String?, album: String?, durationMs: Long): Song? {
-        val key = "$title|${artist.orEmpty()}|${album.orEmpty()}|${durationMs / 2000}"
+        val key = keyOf(title, artist, album, durationMs)
         val dir = File(context.cacheDir, "lyrics").apply { mkdirs() }
         val file = File(dir, sha1(key) + ".json")
         synchronized(memory) {
@@ -71,43 +85,50 @@ object Lyrics {
         val now = SystemClock.elapsedRealtime()
         if (now < pausedUntil || (retryAfter[key] ?: 0L) > now) return null
         return try {
-            val song = fetch(title, artist, album, durationMs)
+            val (song, wrongLength) = fetch(title, artist, album, durationMs)
             synchronized(memory) { memory[key] = song }
-            writeCache(file, song)
-            trim(dir)
+            retryAfter.remove(key)
+            // Only the length didn't match: the player may have reported it wrong, so that isn't saved.
+            if (song != null || !wrongLength) { writeCache(file, song); trim(dir) }
             song
         } catch (e: Exception) {
             // Offline, LRCLIB down or rate-limited: show the normal layout, try again in a couple of minutes.
             retryAfter[key] = now + 120_000
+            Log.w(LOG, "lookup failed, trying again later: ${e.javaClass.simpleName} ${(e as? Unavailable)?.code ?: ""}")
             null
         }
     }
 
     // ---- Lookup ----------------------------------------------------------------------------------
 
-    private class Unavailable : Exception()
+    private class Unavailable(val code: Int) : Exception()
 
     private fun get(url: String): Pair<Int, String> {
         val (code, text) = Http.call("GET", url)
-        if (code == 429 || code == 503) { pausedUntil = SystemClock.elapsedRealtime() + 60_000; throw Unavailable() }
-        if (code >= 500 || code == 0) throw Unavailable()
+        if (code == 429 || code == 503) { pausedUntil = SystemClock.elapsedRealtime() + 60_000; throw Unavailable(code) }
+        if (code >= 500 || code == 0) throw Unavailable(code)
         return code to text
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    private fun fetch(title: String, artist: String?, album: String?, durationMs: Long): Song? {
+    /** What a lookup found; [wrongLength] = LRCLIB has this song, but only with a very different length. */
+    private data class Found(val song: Song?, val wrongLength: Boolean = false)
+
+    private fun fetch(title: String, artist: String?, album: String?, durationMs: Long): Found {
         val mainArtist = artist?.let { primaryArtist(it) }
         val wantSec = (durationMs / 1000).toInt()
+        val seen = mutableListOf<Hit>()
         // 1) Search, so a word-synced version can be preferred when several exist.
         for (t in listOf(title, cleanTitle(title)).distinct()) {
             val url = "$API/v2/search?track_name=${enc(t)}" + (mainArtist?.let { "&artist_name=${enc(it)}" } ?: "")
             val (code, text) = get(url)
             if (code != 200) continue
-            val best = pickBest(JSONArray(text), t, mainArtist, wantSec) ?: continue
-            if (best.optBoolean("instrumental")) return Song(Kind.INSTRUMENTAL, emptyList())
-            val (c2, rec) = get("$API/get/${best.getLong("id")}")
-            if (c2 == 200) parseRecord(JSONObject(rec), durationMs)?.let { return it }
+            val hits = hitsOf(JSONArray(text))
+            seen += hits
+            val best = pickBest(hits, t, mainArtist, wantSec) ?: continue
+            if (best.instrumental) return Found(Song(Kind.INSTRUMENTAL, emptyList()))
+            record(best.id, durationMs)?.let { return Found(it) }
         }
         // 2) LRCLIB's own best match.
         if (mainArtist != null) {
@@ -115,29 +136,67 @@ object Lyrics {
                 (album?.let { "&album_name=${enc(it)}" } ?: "") +
                 (if (wantSec in 1..3600) "&duration=$wantSec" else "")
             val (code, text) = get(url)
-            if (code == 200) return parseRecord(JSONObject(text), durationMs)
+            if (code == 200) parseRecord(JSONObject(text), durationMs)?.let { return Found(it) }
         }
-        return null
+        // 3) The same song with another length: players sometimes report a length that's off (Spotify's DJ).
+        pickOtherLength(seen, title, mainArtist, album, wantSec, LOOSE_SEC)?.let { hit ->
+            record(hit.id, durationMs)?.let {
+                Log.i(LOG, "no match for ${wantSec}s, using one of ${hit.durationSec.toInt()}s")
+                return Found(it)
+            }
+        }
+        val wrongLength = pickOtherLength(seen, title, mainArtist, album, wantSec, Int.MAX_VALUE) != null
+        Log.i(LOG, "nothing found: ${seen.size} results" + if (wrongLength) ", only the length (${wantSec}s) didn't match" else "")
+        return Found(null, wrongLength)
     }
 
+    private fun record(id: Long, durationMs: Long): Song? {
+        val (code, text) = get("$API/get/$id")
+        return if (code == 200) parseRecord(JSONObject(text), durationMs) else null
+    }
+
+    /** One search result. */
+    internal data class Hit(
+        val id: Long, val track: String, val artist: String, val album: String, val durationSec: Double,
+        val wordSync: Boolean = false, val synced: Boolean = false, val plain: Boolean = false, val instrumental: Boolean = false,
+    )
+
+    private fun hitsOf(results: JSONArray): List<Hit> = (0 until results.length()).mapNotNull { i ->
+        val r = results.optJSONObject(i) ?: return@mapNotNull null
+        Hit(
+            r.optLong("id"), r.optString("trackName"), r.optString("artistName"), r.optString("albumName"), r.optDouble("duration", 0.0),
+            r.optBoolean("hasWordSync"), r.optBoolean("hasSyncedLyrics"), r.optBoolean("hasPlainLyrics"), r.optBoolean("instrumental"),
+        )
+    }
+
+    /** A song this many seconds longer or shorter counts as the same recording… */
+    private const val STRICT_SEC = 6
+    /** …and this many is accepted when nothing closer exists. */
+    private const val LOOSE_SEC = 30
+
+    private fun sameArtist(hit: Hit, artist: String?): Boolean {
+        val na = artist?.let { norm(it) }.orEmpty(); val ra = norm(hit.artist)
+        return na.isEmpty() || ra.contains(na) || na.contains(ra)
+    }
+
+    private fun offBy(hit: Hit, wantSec: Int) = if (wantSec > 0 && hit.durationSec > 0) abs(hit.durationSec - wantSec) else 0.0
+
     /** Best search hit: right song, right artist, right length; word-synced > line-synced > plain. */
-    private fun pickBest(results: JSONArray, title: String, artist: String?, wantSec: Int): JSONObject? {
-        var best: JSONObject? = null
+    internal fun pickBest(hits: List<Hit>, title: String, artist: String?, wantSec: Int): Hit? {
+        var best: Hit? = null
         var bestScore = Double.NEGATIVE_INFINITY
-        val nt = norm(cleanTitle(title)); val na = artist?.let { norm(it) }
-        for (i in 0 until results.length()) {
-            val r = results.optJSONObject(i) ?: continue
-            val rt = norm(cleanTitle(r.optString("trackName"))); val ra = norm(r.optString("artistName"))
+        val nt = norm(cleanTitle(title))
+        for (r in hits) {
+            val rt = norm(cleanTitle(r.track))
             if (rt.isEmpty() || !(rt == nt || rt.contains(nt) || nt.contains(rt))) continue
-            if (na != null && na.isNotEmpty() && !(ra.contains(na) || na.contains(ra))) continue
-            val d = r.optDouble("duration", 0.0)
-            val off = if (wantSec > 0 && d > 0) abs(d - wantSec) else 0.0
-            if (off > 6) continue // a different version (live, remix, edit…)
+            if (!sameArtist(r, artist)) continue
+            val off = offBy(r, wantSec)
+            if (off > STRICT_SEC) continue // a different version (live, remix, edit…)
             val quality = when {
-                r.optBoolean("hasWordSync") -> 3
-                r.optBoolean("hasSyncedLyrics") -> 2
-                r.optBoolean("hasPlainLyrics") -> 1
-                r.optBoolean("instrumental") -> 0
+                r.wordSync -> 3
+                r.synced -> 2
+                r.plain -> 1
+                r.instrumental -> 0
                 else -> -1
             }
             if (quality < 0) continue
@@ -145,6 +204,20 @@ object Lyrics {
             if (score > bestScore) { bestScore = score; best = r }
         }
         return best
+    }
+
+    /**
+     * For when no length matches: exactly this title by this artist, up to [maxOff] seconds off. Timed
+     * lyrics first, then the album that's playing (not a live or radio version), then the closest length.
+     */
+    internal fun pickOtherLength(hits: List<Hit>, title: String, artist: String?, album: String?, wantSec: Int, maxOff: Int): Hit? {
+        val nt = norm(cleanTitle(title)); val nl = album?.let { norm(it) }.orEmpty()
+        return hits
+            .filter { norm(cleanTitle(it.track)) == nt && sameArtist(it, artist) && offBy(it, wantSec) <= maxOff }
+            .filter { it.wordSync || it.synced || it.plain }
+            .minWithOrNull(
+                compareBy<Hit>({ !(it.wordSync || it.synced) }, { nl.isEmpty() || norm(it.album) != nl }, { offBy(it, wantSec) }),
+            )
     }
 
     private fun parseRecord(j: JSONObject, durationMs: Long): Song? {
@@ -326,7 +399,7 @@ object Lyrics {
     private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     private fun writeCache(f: File, song: Song?) = runCatching {
-        val j = JSONObject().put("saved", System.currentTimeMillis())
+        val j = JSONObject().put("saved", System.currentTimeMillis()).put("v", CACHE_VERSION)
         if (song != null) {
             j.put("kind", song.kind.name)
             j.put("lines", JSONArray().apply {
@@ -342,12 +415,15 @@ object Lyrics {
         f.writeText(j.toString())
     }
 
+    /** Raise when matching improves: every saved "no lyrics" is then looked up again (found lyrics stay). */
+    private const val CACHE_VERSION = 2
+
     /** (song or null for "no lyrics", is it fresh). "No lyrics" is re-checked after 3 days. */
     private fun readCache(f: File): Pair<Song?, Boolean>? = runCatching {
         if (!f.exists()) return null
         val j = JSONObject(f.readText())
         val age = System.currentTimeMillis() - j.optLong("saved")
-        if (!j.has("kind")) return null to (age < 3 * 24 * 3_600_000L)
+        if (!j.has("kind")) return null to (j.optInt("v") >= CACHE_VERSION && age < 3 * 24 * 3_600_000L)
         val arr = j.getJSONArray("lines")
         val lines = (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)

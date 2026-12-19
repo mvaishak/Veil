@@ -91,18 +91,29 @@ import kotlin.math.sin
 /** Highlights run this far ahead of the reported position, so they land with the voice, not after it. */
 private const val LEAD_MS = 180L
 
-/** Lyrics for the playing song: Loading, then Ready or None. Re-fetched only when the song changes. */
+/** Looks a song up again this many times at most after a temporary failure (offline, LRCLIB busy). */
+private const val MAX_RETRIES = 5
+
+/**
+ * Lyrics for the playing song: Loading, then Ready or None. Re-fetched when the song or its length changes
+ * (players can report the previous song's length for a moment after a skip).
+ */
 @Composable
 fun rememberLyrics(track: NowPlaying.Track?): Lyrics.State {
     val context = LocalContext.current
-    val key = track?.let { "${it.pkg}|${it.title}|${it.artist}" }
+    val key = track?.let { "${it.pkg}|${it.title}|${it.artist}|${it.durationMs / 2000}" }
     return produceState<Lyrics.State>(Lyrics.State.Loading, key) {
         if (track == null) { value = Lyrics.State.None; return@produceState }
         value = Lyrics.State.Loading
-        val song = withContext(Dispatchers.IO) {
-            runCatching { Lyrics.load(context.applicationContext, track.title, track.artist, track.album, track.durationMs) }.getOrNull()
+        for (attempt in 0..MAX_RETRIES) {
+            val song = withContext(Dispatchers.IO) {
+                runCatching { Lyrics.load(context.applicationContext, track.title, track.artist, track.album, track.durationMs) }.getOrNull()
+            }
+            value = if (song != null && (song.lines.isNotEmpty() || song.kind == Lyrics.Kind.INSTRUMENTAL)) Lyrics.State.Ready(song) else Lyrics.State.None
+            if (song != null) break
+            val wait = Lyrics.retryIn(track.title, track.artist, track.album, track.durationMs) ?: break
+            delay(wait + 1_000)
         }
-        value = if (song != null && (song.lines.isNotEmpty() || song.kind == Lyrics.Kind.INSTRUMENTAL)) Lyrics.State.Ready(song) else Lyrics.State.None
     }.value
 }
 

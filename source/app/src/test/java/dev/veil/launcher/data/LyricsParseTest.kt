@@ -111,3 +111,39 @@ class LyricsCacheTest {
         } finally { dir.deleteRecursively() }
     }
 }
+
+/** Picking a search result, with what LRCLIB really has for a song Spotify reported 23 s too short. */
+class LyricsMatchTest {
+    private val title = "Horse Soldier, Horse Soldier"
+    private val artist = "Corb Lund"
+    private val album = "Horse Soldier! Horse Soldier!"
+    private fun hit(id: Long, sec: Double, album: String, synced: Boolean = true, track: String = title, by: String = artist) =
+        Lyrics.Hit(id, track, by, album, sec, synced = synced, plain = true)
+    private val hits = listOf(
+        hit(1, 312.0, "35 Years Of Stony Plain"), hit(2, 312.0, album),
+        hit(3, 309.0, "Live @ Smith's Olde Bar"), hit(4, 308.0, "Promo Only Canada"),
+    )
+
+    @Test fun rightLengthStillWins() {
+        assertEquals(1L, Lyrics.pickBest(hits, title, artist, 312)?.id)
+    }
+
+    @Test fun wrongLengthFallsBackToTheAlbumPlaying() {
+        assertEquals(null, Lyrics.pickBest(hits, title, artist, 289))
+        assertEquals(2L, Lyrics.pickOtherLength(hits, title, artist, album, 289, 30)?.id)
+    }
+
+    @Test fun closestWhenTheAlbumIsUnknown() {
+        assertEquals(4L, Lyrics.pickOtherLength(hits, title, artist, null, 289, 30)?.id)
+    }
+
+    @Test fun timedBeforePlain() {
+        val h = listOf(hit(1, 300.0, album, synced = false), hit(2, 312.0, "Other"))
+        assertEquals(2L, Lyrics.pickOtherLength(h, title, artist, album, 289, 30)?.id)
+    }
+
+    @Test fun neverAnotherSongOrTooFarOff() {
+        val h = listOf(hit(1, 290.0, album, track = "Horse Soldier"), hit(2, 290.0, album, by = "Someone Else"), hit(3, 330.0, album))
+        assertEquals(null, Lyrics.pickOtherLength(h, title, artist, album, 289, 30))
+    }
+}
